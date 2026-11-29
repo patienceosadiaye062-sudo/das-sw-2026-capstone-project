@@ -44,6 +44,12 @@ export function verifyToken(token, secret, { now = Date.now() } = {}) {
   if (typeof token !== 'string') invalidToken();
   const parts = token.split('.');
   if (parts.length !== 3 || parts.some((part) => part.length === 0)) invalidToken();
+  if (
+    parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part)) ||
+    parts.some((part) => (
+      Buffer.from(part, 'base64url').toString('base64url') !== part
+    ))
+  ) invalidToken();
 
   let header;
   let payload;
