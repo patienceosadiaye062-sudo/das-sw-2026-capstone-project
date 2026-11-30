@@ -106,3 +106,29 @@
   migrated by adding nullable email/hash columns so prior event/booking data
   remains intact. The server requires `TOKEN_SECRET` (at least 32 bytes); the
   mock card UI sends only the gateway's boolean decline flag.
+
+## Build 8 — Refunds, waitlist, and expiry
+
+### Prompt 1 — Implement Build 8
+
+- **Asked:** Read the Build 8 requirements and all source/test files; implement
+  the refund policy, paid cancellation, FIFO timed waitlist offers, unpaid
+  booking expiry, browser controls, and focused tests.
+- **What came back:** Added an injectable clock, 7-day / 2-day refund policy,
+  idempotent mock refunds, atomic booking cancellation and inventory release,
+  persisted waitlist state and reserved seat offers, a maintenance job, and
+  attendee UI for cancellation preview, joining and accepting offers, and
+  paying accepted bookings. Both booking holds and waitlist offers are ten
+  minutes, confirmed by the user.
+- **What was wrong or changed:** The workspace has no `README.md`,
+  `docs/user-stories.md`, or instructor-provided debugging exercise file, and
+  `docs/build-8.md` was empty. Used the complete requirements supplied in the
+  prompt and documented the missing debugging exercise in `docs/build-8.md`.
+  The first SQLite waitlist integration test exposed that direct service
+  callers could submit an attendee identity without an existing users row;
+  the repository now creates that attendee row consistently with its booking
+  behavior.
+- **Verification:** `npm test` passes all 77 tests. A browser walkthrough
+  signed up an organizer, published a one-seat event, booked and paid as an
+  attendee, joined the sold-out waitlist as a second attendee, cancelled to
+  release the seat, accepted the timed offer, and paid the resulting booking.

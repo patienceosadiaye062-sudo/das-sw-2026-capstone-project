@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { getUser } from '../session.js';
 import { el, formatDate, formatPrice } from '../ui.js';
 
@@ -35,10 +35,33 @@ function renderTier(event, tier) {
       signInLink,
     ]);
   }
+  if (soldOut) {
+    const joinButton = el('button', {
+      className: 'button button-secondary',
+      type: 'button',
+    }, 'Join waitlist');
+    joinButton.addEventListener('click', async () => {
+      joinButton.disabled = true;
+      try {
+        await joinWaitlist({ eventId: event.id, tierId: tier.id, quantity: 1 });
+        showMessage('You joined the waitlist. Check My tickets for an offer.', 'success');
+        joinButton.textContent = 'On the waitlist';
+      } catch (error) {
+        showMessage(getErrorMessage(error));
+        joinButton.disabled = false;
+      }
+    });
+    return el('article', { className: 'tier-card' }, [
+      el('div', {}, [
+        el('h3', {}, tier.name),
+        el('p', { className: 'tier-price' }, formatPrice(tier.priceCents)),
+        el('p', { className: 'muted' }, 'Sold out'),
+      ]),
+      joinButton,
+    ]);
+  }
   const quantityId = `quantity-${tier.id}`;
-  const status = soldOut
-    ? el('span', { className: 'status-pill sold-out' }, 'Sold out')
-    : el('span', { className: 'status-pill available' }, `${tier.remaining} available`);
+  const status = el('span', { className: 'status-pill available' }, `${tier.remaining} available`);
   const quantityLabel = el('label', { htmlFor: quantityId }, 'Tickets');
   const quantityPicker = el('input', {
     id: quantityId,
@@ -47,14 +70,14 @@ function renderTier(event, tier) {
     min: 1,
     max: Math.min(10, tier.remaining),
     value: 1,
-    disabled: soldOut,
+    disabled: false,
     required: true,
   });
   const bookingButton = el('button', {
     className: 'button button-primary',
     type: 'submit',
-    disabled: soldOut,
-  }, soldOut ? 'Sold out' : 'Choose tickets');
+    disabled: false,
+  }, 'Choose tickets');
   const form = el('form', { className: 'tier-card', 'data-tier-id': tier.id }, [
     el('div', { className: 'tier-heading' }, [
       el('div', {}, [

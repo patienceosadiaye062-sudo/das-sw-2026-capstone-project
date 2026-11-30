@@ -27,7 +27,11 @@ npm run oversell
 npm test
 ```
 
-The seed command adds three published events only when the database has no events. The oversell demo uses an in-memory SQLite database, so it does not alter the server's data. Delete `data/ticketing.db` to start the server database from scratch.
+The server ensures the three published sample events exist at startup, without
+overwriting user-created events or duplicating samples. `npm run seed` performs
+the same check manually. The oversell demo uses an in-memory SQLite database,
+so it does not alter the server's data. The server will restore sample events
+if its database is recreated.
 
 ## Input notes
 

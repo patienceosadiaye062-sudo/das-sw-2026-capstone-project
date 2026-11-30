@@ -5,6 +5,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SQLiteRepository } from '../src/repositories/sqlite.js';
+import { createClock } from '../src/lib/clock.js';
+import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
+import { createBookingService } from '../src/services/bookingService.js';
+import { createEventService } from '../src/services/eventService.js';
+import { createWaitlistService } from '../src/services/waitlistService.js';
 import { startServer } from '../src/server.js';
 
 const TOKEN_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
@@ -175,4 +180,50 @@ test('SQLite rejects a tier whose sold count exceeds capacity', async (t) => {
     remaining: 0,
     sold: 2,
   }));
+});
+
+test('SQLite persists cancellation refunds and waitlist offers with their seat holds', async (t) => {
+  const repository = new SQLiteRepository({ databasePath: ':memory:' });
+  t.after(() => repository.close());
+  const clock = createClock(() => new Date('2027-01-01T00:00:00.000Z'));
+  const eventService = createEventService(repository);
+  const event = await eventService.createEvent('organizer-1', {
+    title: 'SQLite Waitlist Test',
+    city: 'Lagos',
+    venue: 'Test Hall',
+    date: '2027-01-20T00:00:00.000Z',
+  });
+  const tier = await eventService.addTier('organizer-1', event.id, {
+    name: 'General',
+    priceCents: 2501,
+    capacity: 1,
+  });
+  await eventService.publishEvent('organizer-1', event.id);
+  const waitlistService = createWaitlistService(repository, { clock });
+  const bookingService = createBookingService(repository, createMockPaymentGateway(), {
+    clock,
+    onSeatsFreed: waitlistService.offerSeats,
+  });
+  const booking = await bookingService.book('attendee-holder', {
+    eventId: event.id,
+    tierId: tier.id,
+    quantity: 1,
+  });
+  await bookingService.pay('attendee-holder', booking.reference);
+  const entry = await waitlistService.join('attendee-waiting', {
+    eventId: event.id,
+    tierId: tier.id,
+    quantity: 1,
+  });
+
+  const cancelled = await bookingService.cancel('attendee-holder', booking.reference);
+  assert.equal(cancelled.status, 'refunded');
+  assert.equal(cancelled.refundAmountCents, 2501);
+  assert.equal((await waitlistService.list('attendee-waiting'))[0].status, 'offered');
+  assert.equal((await repository.findTierById(tier.id)).remaining, 0);
+
+  const accepted = await waitlistService.accept('attendee-waiting', entry.id);
+  assert.equal(accepted.status, 'pending');
+  assert.equal((await repository.findBookingByReference(accepted.reference)).userId, 'attendee-waiting');
+  assert.equal((await waitlistService.list('attendee-waiting'))[0].bookingReference, accepted.reference);
 });

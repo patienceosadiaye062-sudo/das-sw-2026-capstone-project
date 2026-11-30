@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
+  acceptWaitlistOffer,
+  cancelBooking,
   createBooking,
+  getCancellationQuote,
+  joinWaitlist,
   listEvents,
   listMyBookings,
+  listMyWaitlist,
   logIn,
   pay,
   signUp,
@@ -118,4 +123,38 @@ test('frontend surfaces structured API errors', async () => {
     error.error.code === 'UNAUTHENTICATED' &&
     error.message === 'Sign in required.'
   ));
+});
+
+test('frontend API supports cancellation previews and attendee waitlist actions', async () => {
+  installStorage();
+  setSession({
+    token: 'signed-token',
+    user: { id: 'user-1', email: 'person@example.test', role: 'attendee' },
+  });
+  const calls = [];
+  globalThis.fetch = async (path, options) => {
+    calls.push({ path, options });
+    return { ok: true, json: async () => ({}) };
+  };
+
+  await getCancellationQuote('BOOK-1');
+  await cancelBooking('BOOK-1');
+  await joinWaitlist({ eventId: 'event-1', tierId: 'tier-1', quantity: 1 });
+  await listMyWaitlist();
+  await acceptWaitlistOffer('entry-1');
+  assert.deepEqual(calls.map(({ path }) => path), [
+    '/api/bookings/BOOK-1/cancellation-quote',
+    '/api/bookings/BOOK-1/cancel',
+    '/api/waitlist',
+    '/api/waitlist',
+    '/api/waitlist/entry-1/accept',
+  ]);
+  assert.equal(calls[0].options.headers.authorization, 'Bearer signed-token');
+  assert.equal(calls[1].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].options.body), {
+    eventId: 'event-1',
+    tierId: 'tier-1',
+    quantity: 1,
+  });
+  assert.equal(calls[4].options.method, 'POST');
 });

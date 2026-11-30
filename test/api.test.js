@@ -218,6 +218,60 @@ test('attendees see only their own bookings and organizers cannot change another
   assert.equal(unauthorizedChange.body.error.code, 'FORBIDDEN');
 });
 
+test('paid cancellation previews and applies a refund, then offers freed seats in order', async (t) => {
+  const baseUrl = await startServer(t);
+  const { event, tier } = await createPublishedEvent(baseUrl, 'organizer-1', 1);
+  const booked = await jsonRequest(baseUrl, '/api/bookings', {
+    method: 'POST',
+    userId: 'attendee-1',
+    body: { eventId: event.id, tierId: tier.id, quantity: 1 },
+  });
+  await jsonRequest(baseUrl, `/api/bookings/${booked.body.reference}/pay`, {
+    method: 'POST',
+    userId: 'attendee-1',
+    body: {},
+  });
+
+  const joined = await jsonRequest(baseUrl, '/api/waitlist', {
+    method: 'POST',
+    userId: 'attendee-2',
+    body: { eventId: event.id, tierId: tier.id, quantity: 1 },
+  });
+  assert.equal(joined.response.status, 201);
+  assert.equal(joined.body.status, 'waiting');
+  const quote = await jsonRequest(
+    baseUrl,
+    `/api/bookings/${booked.body.reference}/cancellation-quote`,
+    { userId: 'attendee-1' },
+  );
+  assert.equal(quote.response.status, 200);
+  assert.ok(Number.isSafeInteger(quote.body.amountCents));
+
+  const cancelled = await jsonRequest(baseUrl, `/api/bookings/${booked.body.reference}/cancel`, {
+    method: 'POST',
+    userId: 'attendee-1',
+  });
+  assert.equal(cancelled.response.status, 200);
+  assert.equal(cancelled.body.refundAmountCents, quote.body.amountCents);
+  assert.equal((await jsonRequest(baseUrl, '/api/waitlist', { userId: 'attendee-2' }))
+    .body.entries[0].status, 'offered');
+
+  const accepted = await jsonRequest(baseUrl, `/api/waitlist/${joined.body.id}/accept`, {
+    method: 'POST',
+    userId: 'attendee-2',
+  });
+  assert.equal(accepted.response.status, 200);
+  assert.equal(accepted.body.status, 'pending');
+  assert.equal(accepted.body.totalCents, 2500);
+  assert.notEqual(accepted.body.reference, booked.body.reference);
+  const paid = await jsonRequest(baseUrl, `/api/bookings/${accepted.body.reference}/pay`, {
+    method: 'POST',
+    userId: 'attendee-2',
+    body: {},
+  });
+  assert.equal(paid.body.status, 'paid');
+});
+
 test('cancel releases seats only for the owner and only once', async (t) => {
   const baseUrl = await startServer(t);
   const { event, tier } = await createPublishedEvent(baseUrl, 'organizer-1', 1);

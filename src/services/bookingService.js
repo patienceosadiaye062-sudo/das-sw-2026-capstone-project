@@ -1,6 +1,9 @@
 import { assertTransition } from '../domain/bookingStateMachine.js';
+import { BOOKING_HOLD_MS } from '../domain/durations.js';
 import { DomainError } from '../domain/errors.js';
+import { calculateRefund } from '../domain/refundPolicy.js';
 import { newId, newReference } from '../domain/ids.js';
+import { systemClock } from '../lib/clock.js';
 
 const MAX_QUANTITY = 10;
 
@@ -32,11 +35,20 @@ function bookingOrFail(booking) {
   return booking;
 }
 
-export function createBookingService(repository, paymentGateway) {
+export function createBookingService(repository, paymentGateway, {
+  clock = systemClock,
+  holdDurationMs = BOOKING_HOLD_MS,
+  onSeatsFreed = async () => {},
+} = {}) {
   if (!repository) throw new TypeError('A booking repository is required.');
   if (!paymentGateway || typeof paymentGateway.charge !== 'function') {
     throw new TypeError('A payment gateway with a charge method is required.');
   }
+  if (!Number.isSafeInteger(holdDurationMs) || holdDurationMs <= 0) {
+    throw new TypeError('holdDurationMs must be a positive whole number of milliseconds.');
+  }
+  const paymentInProgress = new Set();
+  const cancellationInProgress = new Set();
 
   return {
     async book(userId, input) {
@@ -78,6 +90,7 @@ export function createBookingService(repository, paymentGateway) {
         quantity: input.quantity,
         totalCents,
         status: 'pending',
+        createdAt: clock.now().toISOString(),
       };
 
       const reservedBooking = await repository.reserveAndSaveBooking(
@@ -107,40 +120,141 @@ export function createBookingService(repository, paymentGateway) {
       const attendeeId = requireUserId(userId);
       const booking = bookingOrFail(await repository.findBookingByReference(reference));
       requireBookingOwner(booking, attendeeId);
+      if (booking.expiredAt) {
+        fail('This booking hold has expired.', 'BOOKING_EXPIRED');
+      }
+      const now = clock.now();
+      if (
+        booking.status === 'pending' &&
+        Number.isFinite(Date.parse(booking.createdAt)) &&
+        Date.parse(booking.createdAt) + holdDurationMs <= now.getTime()
+      ) {
+        const expired = await repository.cancelBookingAndRelease(booking.reference, {
+          expectedStatus: 'pending',
+          status: 'cancelled',
+          expiredAt: now.toISOString(),
+        });
+        if (expired) await onSeatsFreed(booking.tierId);
+        fail('This booking hold has expired.', 'BOOKING_EXPIRED');
+      }
       assertTransition(booking.status, 'paid');
       if (input !== undefined) requireObject(input, 'Payment input');
       if (input?.decline !== undefined && typeof input.decline !== 'boolean') {
         fail('decline must be a boolean.');
       }
-
-      const result = await paymentGateway.charge({ decline: input?.decline === true });
-      if (result?.status === 'declined') {
-        fail('The mock payment was declined.', 'PAYMENT_DECLINED');
+      if (paymentInProgress.has(booking.reference)) {
+        fail('A payment is already in progress for this booking.', 'INVALID_TRANSITION');
       }
-      if (result?.status !== 'succeeded') {
-        throw new Error('The payment gateway returned an invalid result.');
-      }
+      paymentInProgress.add(booking.reference);
+      try {
+        const result = await paymentGateway.charge({
+          decline: input?.decline === true,
+          reference: booking.reference,
+        });
+        if (result?.status === 'declined') {
+          fail('The mock payment was declined.', 'PAYMENT_DECLINED');
+        }
+        if (result?.status !== 'succeeded') {
+          throw new Error('The payment gateway returned an invalid result.');
+        }
 
-      booking.status = 'paid';
-      if (result.reference) booking.paymentReference = result.reference;
-      await repository.saveBooking(booking);
-      return booking;
+        booking.status = 'paid';
+        if (result.reference) booking.paymentReference = result.reference;
+        const paid = await repository.saveBookingIfStatus(booking, 'pending');
+        if (paid) return paid;
+        const current = await repository.findBookingByReference(booking.reference);
+        if (current?.status === 'paid') {
+          fail('Booking cannot be paid in its current state.', 'INVALID_TRANSITION');
+        }
+        if (typeof paymentGateway.refund !== 'function') {
+          throw new Error('Payment completed after the booking changed state, and the gateway cannot reverse it.');
+        }
+        const refund = await paymentGateway.refund({
+          reference: booking.reference,
+          amountCents: booking.totalCents,
+        });
+        if (refund?.status !== 'succeeded') {
+          throw new Error('Payment completed after the booking changed state and could not be reversed.');
+        }
+        if (current?.expiredAt) fail('This booking hold has expired.', 'BOOKING_EXPIRED');
+        fail('Booking cannot be paid in its current state.', 'INVALID_TRANSITION');
+      } finally {
+        paymentInProgress.delete(booking.reference);
+      }
+    },
+
+    async quoteCancellation(userId, reference) {
+      const attendeeId = requireUserId(userId);
+      const booking = bookingOrFail(await repository.findBookingByReference(reference));
+      requireBookingOwner(booking, attendeeId);
+      if (booking.status !== 'paid') {
+        fail('Only paid bookings can receive a cancellation refund quote.', 'INVALID_STATE');
+      }
+      const event = await repository.findEventById(booking.eventId);
+      if (!event) throw new Error('The booking event is missing.');
+      return {
+        reference: booking.reference,
+        amountCents: calculateRefund({
+          amountCents: booking.totalCents,
+          startsAt: event.date,
+          now: clock.now(),
+        }),
+      };
     },
 
     async cancel(userId, reference) {
       const attendeeId = requireUserId(userId);
       const booking = bookingOrFail(await repository.findBookingByReference(reference));
       requireBookingOwner(booking, attendeeId);
-      assertTransition(booking.status, 'cancelled');
+      if (cancellationInProgress.has(booking.reference)) {
+        fail('Cancellation is already in progress for this booking.', 'INVALID_TRANSITION');
+      }
+      cancellationInProgress.add(booking.reference);
+      try {
+        const paid = booking.status === 'paid';
 
-      const tier = await repository.findTierForEvent(booking.eventId, booking.tierId);
-      if (!tier) throw new Error('The booking ticket tier is missing.');
-      tier.remaining += booking.quantity;
-      tier.sold -= booking.quantity;
-      booking.status = 'cancelled';
-      await repository.saveTier(tier);
-      await repository.saveBooking(booking);
-      return booking;
+        let refundAmountCents = 0;
+        let refundReference = null;
+        const now = clock.now().toISOString();
+        if (paid) {
+          const event = await repository.findEventById(booking.eventId);
+          if (!event) throw new Error('The booking event is missing.');
+          refundAmountCents = calculateRefund({
+            amountCents: booking.totalCents,
+            startsAt: event.date,
+            now,
+          });
+          assertTransition(booking.status, refundAmountCents > 0 ? 'refunded' : 'cancelled');
+          if (typeof paymentGateway.refund !== 'function') {
+            throw new TypeError('The payment gateway does not support refunds.');
+          }
+          const result = await paymentGateway.refund({
+            reference: booking.reference,
+            amountCents: refundAmountCents,
+          });
+          if (result?.status !== 'succeeded') {
+            throw new Error('The payment gateway did not confirm the refund.');
+          }
+          refundReference = result.reference ?? null;
+        } else {
+          assertTransition(booking.status, 'cancelled');
+        }
+
+        const cancelled = await repository.cancelBookingAndRelease(booking.reference, {
+          expectedStatus: booking.status,
+          status: paid && refundAmountCents > 0 ? 'refunded' : 'cancelled',
+          refundAmountCents: paid ? refundAmountCents : null,
+          refundReference,
+          refundedAt: paid ? now : null,
+        });
+        if (!cancelled) {
+          fail('Booking cannot be cancelled in its current state.', 'INVALID_TRANSITION');
+        }
+        await onSeatsFreed(booking.tierId);
+        return cancelled;
+      } finally {
+        cancellationInProgress.delete(booking.reference);
+      }
     },
   };
 }

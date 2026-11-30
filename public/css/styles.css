@@ -172,6 +172,9 @@ a { color: inherit; }
 .ticket-list { display: grid; gap: 14px; }
 .ticket-card { grid-template-columns: 1fr auto; align-items: center; }
 .ticket-card p { margin: 6px 0; }
+.ticket-actions { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.cancel-confirmation { display: grid; gap: 8px; }
+.cancel-confirmation p { margin: 0; }
 .muted { color: var(--muted); }
 .organizer-card { grid-template-columns: 1fr; align-items: stretch; }
 .tier-summary { padding-left: 20px; color: var(--muted); }

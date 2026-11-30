@@ -4,9 +4,11 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
+import { systemClock } from '../lib/clock.js';
 import { MemoryRepository } from '../repositories/memory.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
+import { createWaitlistService } from '../services/waitlistService.js';
 import { createAuthService } from '../services/authService.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { Router } from './router.js';
@@ -22,8 +24,13 @@ const STATUS_BY_CODE = {
   INVALID_CREDENTIALS: 401,
   EMAIL_TAKEN: 409,
   PAYMENT_DECLINED: 402,
+  EVENT_STARTED: 409,
+  BOOKING_EXPIRED: 409,
+  OFFER_EXPIRED: 409,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
+  NOT_SOLD_OUT: 409,
+  ALREADY_ON_WAITLIST: 409,
   SOLD_OUT: 409,
   INVALID_STATE: 409,
   INVALID_TRANSITION: 409,
@@ -128,6 +135,7 @@ export function createApp({
   repository = new MemoryRepository(),
   paymentGateway = createMockPaymentGateway(),
   tokenSecret = process.env.TOKEN_SECRET,
+  clock = systemClock,
 } = {}) {
   if (!(router instanceof Router)) {
     throw new TypeError('router must be a Router.');
@@ -138,9 +146,14 @@ export function createApp({
       sendJson(response, 200, { status: 'ok' });
     });
   }
+  const waitlistService = createWaitlistService(repository, { clock });
   registerApiRoutes(router, {
     eventService: createEventService(repository),
-    bookingService: createBookingService(repository, paymentGateway),
+    bookingService: createBookingService(repository, paymentGateway, {
+      clock,
+      onSeatsFreed: waitlistService.offerSeats,
+    }),
+    waitlistService,
     tokenSecret,
   });
   registerAuthRoutes(router, {

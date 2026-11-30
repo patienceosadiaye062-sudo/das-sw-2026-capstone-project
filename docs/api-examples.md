@@ -91,6 +91,43 @@ Use `{"decline":true}` to simulate a retryable declined payment. `GET
 /api/bookings` returns only the signed-in attendee's bookings. Reading another
 attendee's booking returns `404 NOT_FOUND`, so its existence is not disclosed.
 
+## Refunds, waitlists, and expired holds
+
+Pending booking holds expire after 10 minutes. A maintenance job runs every 15
+seconds; a late payment attempt is also rejected immediately with
+`BOOKING_EXPIRED`. Paid cancellation refunds 100% at least 7 days before the
+event, 50% from 2 days up to 7 days, and 0% within 2 days. Events that have
+started cannot be cancelled for a refund.
+
+Preview a paid booking's refund and cancel it only after confirming the amount:
+
+```sh
+curl -s "http://localhost:3000/api/bookings/$REFERENCE/cancellation-quote" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+
+curl -s -X POST "http://localhost:3000/api/bookings/$REFERENCE/cancel" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+Join a sold-out tier's waitlist, check offers, then accept an offer within its
+10-minute window:
+
+```sh
+curl -s -X POST http://localhost:3000/api/waitlist \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN" -H 'content-type: application/json' \
+  -d "{\"eventId\":\"$EVENT_ID\",\"tierId\":\"$TIER_ID\",\"quantity\":1}"
+
+curl -s http://localhost:3000/api/waitlist \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+
+curl -s -X POST "http://localhost:3000/api/waitlist/$ENTRY_ID/accept" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+Accepting an offer creates a pending booking while preserving its seat hold.
+Pay it using the returned booking reference and the regular payment endpoint.
+Expired offers release their seats and are passed to the next attendee in line.
+
 ## Health check
 
 ```sh
