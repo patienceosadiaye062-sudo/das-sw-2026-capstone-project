@@ -2,12 +2,14 @@ import {
   acceptWaitlistOffer,
   cancelBooking,
   getCancellationQuote,
+  getTicketToken,
   listMyBookings,
   listMyWaitlist,
   pay,
 } from '../api.js';
 import { clearSession, getUser } from '../session.js';
 import { el, formatDate, formatPrice } from '../ui.js';
+import { renderQrCode } from '../qr.js';
 
 const message = document.querySelector('#tickets-message');
 const ticketList = document.querySelector('#tickets');
@@ -54,6 +56,27 @@ function renderBooking(booking) {
     });
     actions.append(payButton);
   } else if (booking.status === 'paid') {
+    const qrCanvas = document.createElement('canvas');
+    qrCanvas.className = 'ticket-qr';
+    qrCanvas.setAttribute('role', 'img');
+    qrCanvas.setAttribute('aria-label', `Check-in QR code for booking ${booking.reference}`);
+    const qrStatus = el('p', { className: 'muted' }, 'Preparing your check-in code…');
+    card.append(el('section', { className: 'ticket-qr-panel' }, [
+      el('h3', {}, 'Your check-in QR code'),
+      qrCanvas,
+      qrStatus,
+      el('p', { className: 'muted' }, 'Show this code to event staff. Keep it private.'),
+    ]));
+    getTicketToken(booking.reference)
+      .then(({ ticketToken }) => {
+        renderQrCode(qrCanvas, ticketToken);
+        qrStatus.textContent = '';
+      })
+      .catch((error) => {
+        qrStatus.textContent = `Could not load your check-in code: ${error.message}`;
+        qrStatus.className = 'payment-error';
+      });
+
     const cancelButton = el('button', { className: 'button button-secondary', type: 'button' }, 'Cancel booking');
     cancelButton.addEventListener('click', async () => {
       cancelButton.disabled = true;

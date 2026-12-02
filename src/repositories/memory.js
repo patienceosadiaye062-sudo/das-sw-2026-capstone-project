@@ -262,4 +262,23 @@ export class MemoryRepository {
     this.#bookings.set(booking.reference, copy(booking));
     return { booking: copy(booking) };
   }
+
+  async checkInBooking(reference, eventId, checkedInAt) {
+    const booking = this.#bookings.get(reference);
+    if (!booking) return { outcome: 'invalid' };
+    if (booking.eventId !== eventId) return { outcome: 'wrong_event' };
+    if (booking.status === 'checked_in') {
+      return { outcome: 'already_checked_in', checkedInAt: booking.checkedInAt };
+    }
+    if (booking.status !== 'paid') return { outcome: 'invalid' };
+
+    booking.status = 'checked_in';
+    booking.checkedInAt = checkedInAt;
+    return {
+      outcome: 'checked_in',
+      reference: booking.reference,
+      eventId: booking.eventId,
+      checkedInAt,
+    };
+  }
 }

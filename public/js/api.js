@@ -87,6 +87,14 @@ export async function listMyBookings() {
   return request('/api/bookings');
 }
 
+export async function getTicketToken(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/ticket-token`);
+}
+
+export async function checkInTicket(input) {
+  return request('/api/checkin', { method: 'POST', body: input });
+}
+
 export async function getCancellationQuote(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}/cancellation-quote`);
 }

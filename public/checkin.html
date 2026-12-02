@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Check in attendees with their ticket codes.">
+    <title>Staff check-in | Gather</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/checkin.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">Gather<span aria-hidden="true">.</span></a>
+      <nav class="site-nav"><a href="/">Browse events</a><a href="/tickets.html">My tickets</a></nav>
+    </header>
+    <main class="page-shell">
+      <section class="intro">
+        <p class="eyebrow">At the door</p>
+        <h1>Staff check-in</h1>
+      </section>
+      <p id="checkin-message" class="notice" role="status" aria-live="polite"></p>
+      <form id="checkin-form" class="form-panel scan-panel">
+        <label class="field">Event
+          <select id="checkin-event" name="eventId" required>
+            <option value="">Loading events…</option>
+          </select>
+        </label>
+        <label class="field">Ticket QR code
+          <textarea id="ticket-code" name="ticketToken" rows="4" autocomplete="off" required></textarea>
+        </label>
+        <div class="scan-actions">
+          <button id="start-camera" class="button button-secondary" type="button">Scan with camera</button>
+          <button class="button button-primary" type="submit">Check in ticket</button>
+        </div>
+        <video id="scanner-video" class="scanner-video" playsinline muted hidden></video>
+      </form>
+    </main>
+    <footer class="site-footer"><p>Good times start here.</p></footer>
+  </body>
+</html>

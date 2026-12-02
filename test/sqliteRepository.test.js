@@ -13,6 +13,7 @@ import { createWaitlistService } from '../src/services/waitlistService.js';
 import { startServer } from '../src/server.js';
 
 const TOKEN_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+const TICKET_TOKEN_SECRET = 'test-ticket-secret-with-more-than-thirty-two-bytes';
 
 async function startPersistentServer(databasePath) {
   const server = startServer({
@@ -20,6 +21,7 @@ async function startPersistentServer(databasePath) {
     host: '127.0.0.1',
     repository: new SQLiteRepository({ databasePath }),
     tokenSecret: TOKEN_SECRET,
+    ticketTokenSecret: TICKET_TOKEN_SECRET,
   });
   await once(server, 'listening');
   return {

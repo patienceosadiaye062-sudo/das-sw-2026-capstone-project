@@ -132,3 +132,30 @@
   signed up an organizer, published a one-seat event, booked and paid as an
   attendee, joined the sold-out waitlist as a second attendee, cancelled to
   release the seat, accepted the timed offer, and paid the resulting booking.
+
+## Build 9 — QR check-in, security, CI, demo-ready
+
+### Prompt 1 — Implement Build 9
+
+- **Asked:** Add signed QR ticket tokens, staff-only check-in with rejection
+  of forged, wrong-event, cancelled and repeated scans, atomic duplicate
+  protection, security headers, IP rate limiting, CI, and demo documentation.
+- **What came back:** Added the signed ticket-token API, check-in service and
+  page, atomic SQLite admission, security headers, rate limiting, CI workflow,
+  environment example, and security checklist.
+- **What was wrong or changed:** The requested vendored `public/js/qr.js` was
+  missing. After the user asked for it to be created, added a self-contained
+  byte-mode QR encoder (versions 1–10, level L) and wired paid tickets to
+  render signed tokens on a canvas. A finder-pattern test caught an offset in
+  the initial drawing coordinates; corrected the placement before proceeding.
+  The first check-in test run also exposed a mismatch between the repository's
+  internal outcome and the public API response; the route now returns the
+  documented `status` shape. A wrong-role test initially expected 404, but the
+  role guard correctly returns 403, so the test now asserts the intended
+  authorization response.
+- **Verification:** All 93 root test-suite tests pass locally. The React/Vite
+  app builds, and browser walkthroughs completed signup, event browsing,
+  booking, and mock payment. A browser staff flow verified a successful first
+  scan and an `ALREADY_CHECKED_IN` response on a repeated scan. The GitHub
+  Actions workflow still needs verification after an explicit push; no push was
+  made during local completion.

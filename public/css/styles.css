@@ -181,6 +181,14 @@ a { color: inherit; }
 .inline-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
 .organizer-events { margin-top: 40px; }
 .organizer-events > h2 { margin-bottom: 18px; }
+.scan-panel { max-width: 720px; }
+.scan-panel textarea { width: 100%; padding: 12px; color: var(--ink); border: 1px solid #d5ded7; border-radius: 8px; resize: vertical; }
+.scan-panel textarea:focus { outline: 3px solid #d6e8aa; border-color: var(--green); }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.scanner-video { width: 100%; max-height: 55vh; background: #18251f; border-radius: 10px; }
+.ticket-qr-panel { display: grid; justify-items: start; gap: 8px; }
+.ticket-qr-panel h3 { margin: 0; }
+.ticket-qr { width: 200px; height: 200px; image-rendering: pixelated; }
 
 @media (max-width: 820px) {
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }

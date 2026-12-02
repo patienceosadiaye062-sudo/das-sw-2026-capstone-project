@@ -10,9 +10,12 @@ import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
 import { createWaitlistService } from '../services/waitlistService.js';
 import { createAuthService } from '../services/authService.js';
+import { createCheckinService } from '../services/checkinService.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { Router } from './router.js';
 import { registerApiRoutes } from './routes.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -27,6 +30,10 @@ const STATUS_BY_CODE = {
   EVENT_STARTED: 409,
   BOOKING_EXPIRED: 409,
   OFFER_EXPIRED: 409,
+  ALREADY_CHECKED_IN: 409,
+  WRONG_EVENT: 409,
+  INVALID_TICKET: 400,
+  RATE_LIMITED: 429,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   NOT_SOLD_OUT: 409,
@@ -135,18 +142,36 @@ export function createApp({
   repository = new MemoryRepository(),
   paymentGateway = createMockPaymentGateway(),
   tokenSecret = process.env.TOKEN_SECRET,
+  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET,
   clock = systemClock,
+  rateLimits = {},
 } = {}) {
   if (!(router instanceof Router)) {
     throw new TypeError('router must be a Router.');
   }
 
+  const loginLimiter = createRateLimiter({
+    limit: rateLimits.login?.limit ?? 10,
+    windowMs: rateLimits.login?.windowMs ?? 15 * 60 * 1000,
+  });
+  const checkinLimiter = createRateLimiter({
+    limit: rateLimits.checkin?.limit ?? 120,
+    windowMs: rateLimits.checkin?.windowMs ?? 15 * 60 * 1000,
+  });
+  if (
+    typeof tokenSecret === 'string' &&
+    typeof ticketTokenSecret === 'string' &&
+    tokenSecret === ticketTokenSecret
+  ) {
+    throw new Error('TICKET_TOKEN_SECRET must be different from TOKEN_SECRET.');
+  }
   if (!router.match('GET', '/health')) {
     router.add('GET', '/health', ({ response }) => {
       sendJson(response, 200, { status: 'ok' });
     });
   }
   const waitlistService = createWaitlistService(repository, { clock });
+  const checkinService = createCheckinService(repository, ticketTokenSecret, { clock });
   registerApiRoutes(router, {
     eventService: createEventService(repository),
     bookingService: createBookingService(repository, paymentGateway, {
@@ -154,7 +179,10 @@ export function createApp({
       onSeatsFreed: waitlistService.offerSeats,
     }),
     waitlistService,
+    checkinService,
     tokenSecret,
+    ticketTokenSecret,
+    clock,
   });
   registerAuthRoutes(router, {
     authService: createAuthService(repository, tokenSecret),
@@ -162,8 +190,24 @@ export function createApp({
   });
 
   return createServer(async (request, response) => {
+    applySecurityHeaders(response);
     try {
       const url = new URL(request.url, 'http://localhost');
+      const limiter = request.method === 'POST' && url.pathname === '/api/auth/login'
+        ? loginLimiter
+        : request.method === 'POST' && url.pathname === '/api/checkin'
+          ? checkinLimiter
+          : undefined;
+      if (limiter) {
+        const result = limiter.consume(request.socket.remoteAddress ?? 'unknown');
+        if (!result.allowed) {
+          response.setHeader('retry-after', String(Math.ceil(result.retryAfterMs / 1000)));
+          sendJson(response, 429, {
+            error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+          });
+          return;
+        }
+      }
       const body = await readJsonBody(request);
       const match = router.match(request.method, url.pathname);
       if (match) {

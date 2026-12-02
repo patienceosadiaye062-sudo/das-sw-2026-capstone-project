@@ -200,6 +200,20 @@ export const openApiDocument = {
         responses: { 200: { description: 'Booking details' } },
       },
     },
+    '/api/bookings/{reference}/ticket-token': {
+      get: {
+        summary: 'Get a signed check-in token for an owned paid booking',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ in: 'path', name: 'reference', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Signed ticket token containing only a booking reference and issued-at time',
+            content: { 'application/json': { schema: { type: 'object', required: ['ticketToken'] } } },
+          },
+          409: { description: 'Booking is not paid' },
+        },
+      },
+    },
     '/api/bookings/{reference}/pay': {
       post: {
         summary: 'Pay for a booking with the mock gateway',
@@ -278,6 +292,32 @@ export const openApiDocument = {
         responses: {
           200: { description: 'Offer accepted; pay the returned pending booking' },
           409: { description: 'Offer expired or is no longer active' },
+        },
+      },
+    },
+    '/api/checkin': {
+      post: {
+        summary: 'Check in a paid ticket at its event',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['ticketToken', 'eventId'],
+                properties: {
+                  ticketToken: { type: 'string' },
+                  eventId: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Ticket checked in' },
+          403: { description: 'Staff role required' },
+          409: { description: 'Wrong event or ticket already checked in' },
         },
       },
     },

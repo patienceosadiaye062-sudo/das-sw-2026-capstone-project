@@ -3,7 +3,9 @@ import { afterEach, test } from 'node:test';
 import {
   acceptWaitlistOffer,
   cancelBooking,
+  checkInTicket,
   createBooking,
+  getTicketToken,
   getCancellationQuote,
   joinWaitlist,
   listEvents,
@@ -125,7 +127,7 @@ test('frontend surfaces structured API errors', async () => {
   ));
 });
 
-test('frontend API supports cancellation previews and attendee waitlist actions', async () => {
+test('frontend API supports cancellations, waitlists, and ticket check-in', async () => {
   installStorage();
   setSession({
     token: 'signed-token',
@@ -139,22 +141,31 @@ test('frontend API supports cancellation previews and attendee waitlist actions'
 
   await getCancellationQuote('BOOK-1');
   await cancelBooking('BOOK-1');
+  await getTicketToken('BOOK-1');
   await joinWaitlist({ eventId: 'event-1', tierId: 'tier-1', quantity: 1 });
   await listMyWaitlist();
   await acceptWaitlistOffer('entry-1');
+  await checkInTicket({ eventId: 'event-1', ticketToken: 'signed-code' });
   assert.deepEqual(calls.map(({ path }) => path), [
     '/api/bookings/BOOK-1/cancellation-quote',
     '/api/bookings/BOOK-1/cancel',
+    '/api/bookings/BOOK-1/ticket-token',
     '/api/waitlist',
     '/api/waitlist',
     '/api/waitlist/entry-1/accept',
+    '/api/checkin',
   ]);
   assert.equal(calls[0].options.headers.authorization, 'Bearer signed-token');
   assert.equal(calls[1].options.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[2].options.body), {
+  assert.equal(calls[2].options.method, 'GET');
+  assert.deepEqual(JSON.parse(calls[3].options.body), {
     eventId: 'event-1',
     tierId: 'tier-1',
     quantity: 1,
   });
-  assert.equal(calls[4].options.method, 'POST');
+  assert.equal(calls[5].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[6].options.body), {
+    eventId: 'event-1',
+    ticketToken: 'signed-code',
+  });
 });

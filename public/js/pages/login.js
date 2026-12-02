@@ -13,6 +13,7 @@ function showMessage(text, type = 'error') {
 
 function destination(user) {
   if (returnTo?.startsWith('/') && !returnTo.startsWith('//')) return returnTo;
+  if (user.role === 'staff') return '/checkin.html';
   return user.role === 'organizer' ? '/organizer.html' : '/tickets.html';
 }
 

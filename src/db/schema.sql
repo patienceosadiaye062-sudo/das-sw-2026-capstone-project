@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   expired_at TEXT,
   refund_amount_cents INTEGER CHECK (refund_amount_cents IS NULL OR refund_amount_cents >= 0),
   refund_reference TEXT,
-  refunded_at TEXT
+  refunded_at TEXT,
+  checked_in_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (

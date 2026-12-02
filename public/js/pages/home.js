@@ -25,7 +25,9 @@ function renderCard(event) {
         ]),
         el('p', { className: 'availability' }, available ? `${available} seats left` : 'Sold out'),
       ]),
-      el('a', { className: 'button button-secondary', href: `/event.html?id=${encodeURIComponent(event.id)}` }, 'Explore event'),
+      available
+        ? el('a', { className: 'button button-secondary', href: `/event.html?id=${encodeURIComponent(event.id)}` }, 'Explore event')
+        : el('button', { className: 'button button-secondary', type: 'button', disabled: true }, 'Sold out'),
     ]),
   ]);
 }

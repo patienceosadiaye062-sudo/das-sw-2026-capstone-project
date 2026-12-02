@@ -1,5 +1,8 @@
 import { openApiDocument } from './openapi.js';
 import { requireRole, requireUser } from './guards.js';
+import { DomainError } from '../domain/errors.js';
+import { signTicketToken } from '../lib/ticketToken.js';
+import { systemClock } from '../lib/clock.js';
 
 function toNumber(value) {
   return value === undefined || value === '' ? undefined : Number(value);
@@ -26,7 +29,10 @@ export function registerApiRoutes(router, {
   eventService,
   bookingService,
   waitlistService,
+  checkinService,
   tokenSecret,
+  ticketTokenSecret,
+  clock = systemClock,
 }) {
   router.add('GET', '/openapi.json', () => ({ status: 200, body: openApiDocument }));
 
@@ -77,6 +83,22 @@ export function registerApiRoutes(router, {
     const user = requireRole(requireUser(request, tokenSecret), 'attendee');
     return { status: 200, body: { bookings: await bookingService.listBookings(user.sub) } };
   });
+  router.add('GET', '/api/bookings/:reference/ticket-token', async ({ request, response, params }) => {
+    const user = requireRole(requireUser(request, tokenSecret), 'attendee');
+    const booking = await bookingService.getBooking(user.sub, params.reference);
+    if (booking.status !== 'paid') {
+      throw new DomainError('Only paid bookings have a check-in ticket.', 'INVALID_STATE');
+    }
+    response.setHeader('cache-control', 'no-store');
+    return {
+      status: 200,
+      body: {
+        ticketToken: signTicketToken(booking.reference, ticketTokenSecret, {
+          now: clock.now(),
+        }),
+      },
+    };
+  });
   router.add('GET', '/api/bookings/:reference', async ({ request, params }) => ({
     status: 200,
     body: await bookingService.getBooking(
@@ -110,6 +132,10 @@ export function registerApiRoutes(router, {
   router.add('POST', '/api/waitlist/:id/accept', async ({ request, params }) => {
     const user = requireRole(requireUser(request, tokenSecret), 'attendee');
     return { status: 200, body: await waitlistService.accept(user.sub, params.id) };
+  });
+  router.add('POST', '/api/checkin', async ({ request, body }) => {
+    requireRole(requireUser(request, tokenSecret), 'staff');
+    return { status: 200, body: await checkinService.checkIn(body) };
   });
   return router;
 }

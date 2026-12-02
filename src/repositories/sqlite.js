@@ -45,6 +45,7 @@ function bookingFromRow(row) {
   if (row.refundAmountCents !== null) booking.refundAmountCents = row.refundAmountCents;
   if (row.refundReference !== null) booking.refundReference = row.refundReference;
   if (row.refundedAt !== null) booking.refundedAt = row.refundedAt;
+  if (row.checkedInAt !== null) booking.checkedInAt = row.checkedInAt;
   return booking;
 }
 
@@ -71,7 +72,8 @@ const BOOKING_COLUMNS = `
   user_id AS userId, quantity, total_cents AS totalCents, status,
   payment_reference AS paymentReference, created_at AS createdAt,
   expired_at AS expiredAt, refund_amount_cents AS refundAmountCents,
-  refund_reference AS refundReference, refunded_at AS refundedAt
+  refund_reference AS refundReference, refunded_at AS refundedAt,
+  checked_in_at AS checkedInAt
 `;
 
 export class SQLiteRepository {
@@ -88,6 +90,7 @@ export class SQLiteRepository {
     if (!bookingColumns.has('refund_amount_cents')) this.#database.exec('ALTER TABLE bookings ADD COLUMN refund_amount_cents INTEGER');
     if (!bookingColumns.has('refund_reference')) this.#database.exec('ALTER TABLE bookings ADD COLUMN refund_reference TEXT');
     if (!bookingColumns.has('refunded_at')) this.#database.exec('ALTER TABLE bookings ADD COLUMN refunded_at TEXT');
+    if (!bookingColumns.has('checked_in_at')) this.#database.exec('ALTER TABLE bookings ADD COLUMN checked_in_at TEXT');
     this.#database.exec("UPDATE bookings SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL");
     this.#database.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique
@@ -211,6 +214,7 @@ export class SQLiteRepository {
         b.payment_reference AS paymentReference, b.created_at AS createdAt,
         b.expired_at AS expiredAt, b.refund_amount_cents AS refundAmountCents,
         b.refund_reference AS refundReference, b.refunded_at AS refundedAt,
+        b.checked_in_at AS checkedInAt,
         e.title AS eventTitle, e.event_date AS eventDate, t.name AS tierName
       FROM bookings b
       JOIN events e ON e.id = b.event_id
@@ -233,8 +237,8 @@ export class SQLiteRepository {
       INSERT INTO bookings (
         id, reference, event_id, tier_id, user_id, quantity, total_cents,
         status, payment_reference, created_at, expired_at, refund_amount_cents,
-        refund_reference, refunded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        refund_reference, refunded_at, checked_in_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         reference = excluded.reference,
         event_id = excluded.event_id,
@@ -248,7 +252,8 @@ export class SQLiteRepository {
         expired_at = excluded.expired_at,
         refund_amount_cents = excluded.refund_amount_cents,
         refund_reference = excluded.refund_reference,
-        refunded_at = excluded.refunded_at
+        refunded_at = excluded.refunded_at,
+        checked_in_at = excluded.checked_in_at
     `).run(
       booking.id,
       booking.reference,
@@ -264,6 +269,7 @@ export class SQLiteRepository {
       booking.refundAmountCents ?? null,
       booking.refundReference ?? null,
       booking.refundedAt ?? null,
+      booking.checkedInAt ?? null,
     );
     return this.findBookingByReference(booking.reference);
   }
@@ -597,6 +603,27 @@ export class SQLiteRepository {
       this.#database.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  async checkInBooking(reference, eventId, checkedInAt) {
+    const update = this.#database.prepare(`
+      UPDATE bookings SET status = 'checked_in', checked_in_at = ?
+      WHERE reference = ? AND event_id = ? AND status = 'paid'
+    `).run(checkedInAt, reference, eventId);
+    if (Number(update.changes) === 1) {
+      return { outcome: 'checked_in', reference, eventId, checkedInAt };
+    }
+
+    const booking = this.#database.prepare(`
+      SELECT event_id AS eventId, status, checked_in_at AS checkedInAt
+      FROM bookings WHERE reference = ?
+    `).get(reference);
+    if (!booking) return { outcome: 'invalid' };
+    if (booking.eventId !== eventId) return { outcome: 'wrong_event' };
+    if (booking.status === 'checked_in') {
+      return { outcome: 'already_checked_in', checkedInAt: booking.checkedInAt };
+    }
+    return { outcome: 'invalid' };
   }
 
   close() {
