@@ -15,9 +15,9 @@ npm start
 ```
 
 Open `http://localhost:3000`. The app creates the SQLite database under
-`data/` and ensures the published sample events are present at startup. Copy
-`.env.example` for the required variable names; Node does not load `.env`
-files automatically.
+`data/` and ensures the published sample events are present at startup. The
+required environment variable names are listed above; Node does not load
+`.env` files automatically.
 
 ## Run tests
 

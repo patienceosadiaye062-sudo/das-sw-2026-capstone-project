@@ -15,8 +15,8 @@ security controls, and CI to the Build 8 ticketing application.
   are set on HTTP responses.
 - [x] GitHub Actions is configured to run `npm test` on pushes and pull
   requests.
-- [x] `.env.example`, a security checklist, and this build's AI log entry are
-  present.
+- [x] Required environment variables, a security checklist, and this build's
+  AI log entry are documented.
 - [x] A paid booking displays its signed QR code in the browser.
 - [x] The end-to-end attendee-to-staff browser scan flow succeeds, including
   rejection of a repeated scan.
