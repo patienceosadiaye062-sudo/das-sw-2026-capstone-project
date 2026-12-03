@@ -20,6 +20,9 @@ security controls, and CI to the Build 8 ticketing application.
 - [x] A paid booking displays its signed QR code in the browser.
 - [x] The end-to-end attendee-to-staff browser scan flow succeeds, including
   rejection of a repeated scan.
+- [x] Startup seeds 985 varied published sample events, including low-stock
+  and sold-out events. The home page shows 20 at a time with a Show more
+  button and total match count.
 - [ ] The CI workflow has passed on a GitHub push.
 
 ## Remaining verification
@@ -35,7 +38,9 @@ is made as part of the local Build 9 completion.
 
 `npm test` covers token forgery, wrong role, cancelled booking, duplicate
 scan, simultaneous scan, rate limiting, and QR matrix rendering. All 93 tests
-pass locally. The React/Vite production build succeeds. A browser walkthrough
-verified attendee signup, a paid booking and signed QR token, staff check-in,
-and rejection of a repeated scan. The GitHub Actions workflow still needs a
-successful run after an explicit push.
+pass locally. Sample-event tests verify that all 985 seeded events are
+published and that rerunning the seed does not duplicate them. The React/Vite
+production build succeeds. A browser walkthrough verified attendee signup, a
+paid booking and signed QR token, staff check-in, and rejection of a repeated
+scan. The GitHub Actions workflow still needs a successful run after an
+explicit push.

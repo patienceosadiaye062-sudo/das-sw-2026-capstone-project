@@ -133,6 +133,8 @@ a { color: inherit; }
 .button-secondary { width: 100%; color: var(--green-dark); background: #edf4e9; }
 .button:disabled { cursor: not-allowed; opacity: .58; }
 .empty-state { grid-column: 1 / -1; padding: 32px; color: var(--muted); background: var(--white); border-radius: 12px; text-align: center; }
+.show-more-container { display: flex; justify-content: center; margin-top: 24px; }
+#show-more-events[hidden] { display: none; }
 
 .site-footer { padding: 24px 32px; border-top: 1px solid var(--line); text-align: center; }
 .back-link { display: inline-block; margin: 0 0 32px; color: var(--green); font-weight: 600; text-decoration: none; }

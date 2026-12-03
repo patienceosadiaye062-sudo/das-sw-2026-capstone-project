@@ -5,6 +5,10 @@ const filters = document.querySelector('#filters');
 const eventList = document.querySelector('#events');
 const resultsCount = document.querySelector('#results-count');
 const citySelect = document.querySelector('#city');
+const showMoreButton = document.querySelector('#show-more-events');
+const MAX_EVENTS_SHOWN = 20;
+let currentEvents = [];
+let visibleCount = MAX_EVENTS_SHOWN;
 
 function renderCard(event) {
   const available = event.tiers.reduce((sum, tier) => sum + tier.remaining, 0);
@@ -40,26 +44,38 @@ function populateCities(events) {
   citySelect.value = cities.includes(selected) ? selected : '';
 }
 
+function renderEvents(events, emptyMessage) {
+  currentEvents = events;
+  const visibleEvents = events.slice(0, visibleCount);
+  eventList.replaceChildren(...visibleEvents.map(renderCard));
+  resultsCount.textContent = `Showing ${visibleEvents.length} of ${events.length} event(s) found`;
+  showMoreButton.hidden = visibleEvents.length >= events.length;
+
+  if (!events.length) {
+    eventList.append(el('p', { className: 'empty-state' }, emptyMessage));
+  }
+}
+
 async function updateEvents() {
   const data = new FormData(filters);
   const maximum = data.get('maxPrice');
   const maxPriceCents = maximum === '' ? undefined : Math.round(Number(maximum) * 100);
+  visibleCount = MAX_EVENTS_SHOWN;
   try {
     resultsCount.textContent = 'Loading events…';
+    showMoreButton.hidden = true;
     const { events } = await listEvents({
       q: data.get('q'),
       city: data.get('city'),
       maxPriceCents,
       sort: data.get('sort'),
     });
-    eventList.replaceChildren(...events.map(renderCard));
-    resultsCount.textContent = `${events.length} event(s) found`;
-    if (!events.length) {
-      eventList.append(el('p', { className: 'empty-state' }, 'No events match those filters. Try broadening your search.'));
-    }
+    renderEvents(events, 'No events match those filters. Try broadening your search.');
   } catch (error) {
     resultsCount.textContent = error.error?.message ?? 'Events could not be loaded.';
     eventList.replaceChildren();
+    currentEvents = [];
+    showMoreButton.hidden = true;
   }
 }
 
@@ -68,15 +84,17 @@ filters.addEventListener('submit', (event) => {
   updateEvents();
 });
 
+showMoreButton.addEventListener('click', () => {
+  visibleCount = Math.min(visibleCount + MAX_EVENTS_SHOWN, currentEvents.length);
+  renderEvents(currentEvents);
+});
+
 try {
   resultsCount.textContent = 'Loading events…';
   const { events: allEvents } = await listEvents();
   populateCities(allEvents);
-  eventList.replaceChildren(...allEvents.map(renderCard));
-  resultsCount.textContent = `${allEvents.length} event(s) found`;
-  if (!allEvents.length) {
-    eventList.append(el('p', { className: 'empty-state' }, 'No events are published yet.'));
-  }
+  renderEvents(allEvents, 'No events are published yet.');
 } catch (error) {
   resultsCount.textContent = error.message ?? 'Events could not be loaded.';
+  showMoreButton.hidden = true;
 }

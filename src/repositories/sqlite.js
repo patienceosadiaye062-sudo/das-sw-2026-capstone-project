@@ -98,6 +98,22 @@ export class SQLiteRepository {
     `);
   }
 
+  async withTransaction(callback) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('A transaction callback is required.');
+    }
+
+    this.#database.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await callback();
+      this.#database.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.#database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   async findUserByEmail(email) {
     return this.#database.prepare(`
       SELECT id, email, role, password_hash AS passwordHash
